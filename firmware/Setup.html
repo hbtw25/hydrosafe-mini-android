@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; connect-src 'none'">
+<title>HydroSafe Mini • Pasang ESP32</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f8f6;font:16px/1.55 system-ui;color:#143f38;margin:0;padding:4vh 16px}main{margin:auto;background:white;border:1px solid #d6e7e1;border-radius:24px;max-width:540px;padding:clamp(20px,5vw,36px)}header{font-weight:800;color:#00765e}h1{margin:.5em 0;line-height:1.15;letter-spacing:-1px}p{color:#48645f}label,button{display:block;font-weight:650;margin-top:16px}input,button{width:100%;padding:12px;border-radius:10px;font:inherit;border:1px solid #abc7bf}input{margin-top:5px}button{background:#074b40;color:white;font-weight:bold;cursor:pointer}button:disabled{opacity:.6}small{display:block;color:#537069;margin-top:16px}output{display:block;border-radius:10px;background:#e0f8ef;padding:12px;margin-top:20px}output.error{background:#ffeddb;color:#873900}
+</style>
+<main>
+<header>HydroSafe Mini &nbsp; / &nbsp; USB</header>
+<h1>Hubungkan ESP32</h1>
+<p>Unggah HydroSafeCloud dulu dan tutup Serial Monitor. Gunakan kabel USB data. Lepaskan daya pompa selama pemasangan karena mode otomatis aktif setelah perangkat dimulai ulang.</p>
+<form id="setup" autocomplete="off">
+<label>Nama Wi-Fi 2,4 GHz<input id="network" required maxlength="32" spellcheck="false" autocapitalize="off"></label>
+<label>Sandi Wi-Fi<input id="password" type="password" maxlength="64" autocomplete="new-password"></label>
+<label>Token layanan Sites<input id="token" type="password" minlength="32" maxlength="128" required autocomplete="new-password"></label>
+<small>Gunakan token akses layanan situs privat HydroSafe Mini. Halaman lokal ini hanya mengirim konfigurasi melalui USB. Data disimpan di memori ESP32. Gunakan perangkat tepercaya.</small>
+<button id="submitButton">Pilih port dan pasang</button>
+</form>
+<output id="feedback" aria-live="polite">Menunggu perangkat.</output>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+const show=(text,err=false)=>{el('feedback').textContent=text;el('feedback').className=err?'error':''}
+const enc=new TextEncoder()
+const delay=ms=>new Promise(r=>setTimeout(r,ms))
+if(!navigator.serial){show('Buka file dengan Chrome atau Edge di komputer.',true);el('submitButton').disabled=true}
+async function receive(reader,pattern,ms){
+ let buf='',timer
+ const decode=new TextDecoder()
+ const timeout=new Promise((_,reject)=>timer=setTimeout(()=>reject(Error('Tidak ada balasan. Pastikan firmware HydroSafeCloud terpasang, port benar dan Serial Monitor ditutup.')),ms))
+ try{
+ for(;;){
+ const {value,done}=await Promise.race([reader.read(),timeout])
+ if(done)throw Error('USB terputus.')
+ buf=(buf+decode.decode(value,{stream:true})).slice(-2000)
+ const match=buf.match(pattern)
+ if(match)return match[0]
+ }
+ }finally{clearTimeout(timer)}
+}
+el('setup').onsubmit=async e=>{
+ e.preventDefault()
+ const data={ssid:el('network').value,password:el('password').value,token:el('token').value.trim()}
+ if(enc.encode(data.ssid).length>32||enc.encode(data.password).length>64||!/^[a-zA-Z0-9_.~+/=-]{32,128}$/.test(data.token))return show('Periksa panjang nama Wi-Fi, sandi dan format token.',true)
+ let port,reader,writer,configured=false
+ el('submitButton').disabled=true
+ try{
+ port=await navigator.serial.requestPort()
+ await port.open({baudRate:115200})
+ reader=port.readable.getReader();writer=port.writable.getWriter()
+ show('Memeriksa firmware melalui USB…')
+ await delay(3000)
+ await writer.write(enc.encode('\nHS?\n'))
+ await receive(reader,/HS_CLOUD_V1/,8000)
+ await writer.write(enc.encode('HS!'+JSON.stringify(data)+'\n'))
+ const ack=await receive(reader,/HS_CONFIG_(OK|INVALID|ERROR)/,6000)
+ if(ack!=='HS_CONFIG_OK')throw Error('Konfigurasi ditolak. Periksa data atau memori board.')
+ configured=true
+ el('setup').reset()
+ show('Konfigurasi tersimpan. Menunggu koneksi Wi-Fi dan HTTPS…')
+ const result=await receive(reader,/HS_HTTP -?\d+(?= )/,55000)
+ if(result==='HS_HTTP 200')show('Tersambung! Pilih ESP32 asli di dashboard. Pastikan waktu data berubah sebelum melepas USB.')
+ else show('Tersimpan. '+result+'. Periksa Wi-Fi, waktu jaringan dan token. Lihat panduan.',true)
+ }catch(err){
+ show(configured?'Konfigurasi tersimpan, tetapi koneksi belum terverifikasi. Periksa Serial Monitor dan menu Perangkat.':err.name==='NotFoundError'?'Pemilihan port dibatalkan.':err.message,true)
+ }finally{
+ if(reader){await reader.cancel().catch(()=>{});reader.releaseLock()}
+ if(writer)writer.releaseLock()
+ if(port)await port.close().catch(()=>{})
+ el('submitButton').disabled=false
+ }
+}
+</script>
+</html>

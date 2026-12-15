@@ -1,53 +1,43 @@
-# HydroSafe Mini • Android
+# HydroSafe Mini
 
-Aplikasi Flutter untuk memantau tangki air dan mengendalikan pompa ESP32. Aplikasi dan [dashboard web](https://hydrosafe-mini-iot.stephen-rubi-7906.chatgpt.site) menggunakan API privat dan database Cloudflare D1 yang sama.
+Sistem pemantauan level air dan kendali pompa berbasis ESP32 untuk tugas besar IoT. Aplikasi Flutter dan dashboard web menggunakan API dan database Cloudflare D1 yang sama.
 
-[Unduh APK versi terbaru](https://github.com/hbtw25/hydrosafe-mini-android/releases/latest)
+[Dashboard privat](https://hydrosafe-mini-iot.stephen-rubi-7906.chatgpt.site) · [Unduh APK Android](https://github.com/hbtw25/hydrosafe-mini-android/releases/tag/v1.0.0) · [Panduan pemasangan ESP32](firmware/BACA-DULU.md)
 
-<img src="docs/dashboard.png" width="320" alt="Dashboard HydroSafe Mini dalam mode simulasi di Android 13">
+![Dashboard HydroSafe Mini dalam simulasi](docs/dashboard-web.png)
 
-## Pemakaian
+## Struktur proyek
 
-1. Instal APK rilis pada Android 7.0 (API 24) atau lebih baru.
-2. Aplikasi pertama kali membuka **Simulasi**. Grafik dan kontrol di mode ini hanya mengubah data di HP.
-3. Untuk perangkat asli, pemilik situs membuka **Pengaturan** dan memasukkan token layanan Sites untuk HydroSafe Mini. Token disimpan terenkripsi menggunakan Android Keystore. Token memberi akses privat ke situs, jadi gunakan hanya pada perangkat tepercaya. Jangan membagikannya lewat chat, tangkapan layar atau repositori.
-4. Pilih **ESP32 asli** lalu cek waktu data di **Perangkat**. Firmware HydroSafeCloud harus sudah tersambung ke internet. Jangan jalankan gateway lama bersamaan.
-5. Isi kapasitas tangki dan hasil kalibrasi faktor K di tiap HP. Pengaturan ini disimpan lokal. Volume mengasumsikan luas penampang konstan. Tanpa K sensor asli tampil dalam Hz. Simulasi memakai K contoh 72.
+| Folder | Isi | Mulai dari |
+| --- | --- | --- |
+| [mobile](mobile/) | Aplikasi Flutter untuk Android | [Panduan Android](mobile/README.md) dan [main.dart](mobile/lib/main.dart) |
+| [web](web/) | Dashboard React, API HTTPS dan migrasi D1 | [Panduan web](web/README.md), [API](web/app/api/tank/route.ts) dan [skema SQL](web/drizzle/0000_tank.sql) |
+| [firmware](firmware/) | Program DOIT ESP32 DEVKIT V1 serta konfigurasi USB | [Sketch](firmware/HydroSafeCloud/HydroSafeCloud.ino), [koneksi HTTPS](firmware/HydroSafeCloud/CloudLink.h) dan [Setup.html](firmware/Setup.html) |
 
-## Fitur
+## Cara mencoba
 
-- Level air, volume, jarak sensor, frekuensi aliran atau debit, status pompa, dan gangguan.
-- Grafik 1, 6, 12, atau 24 jam yang dapat disentuh. Riwayat dapat difilter dan data dapat diekspor ke CSV dengan pemilih dokumen Android.
-- Panel notifikasi di aplikasi selama penggunaan. Tidak ada push notification latar belakang.
-- Mode otomatis mengikuti firmware, nyala di bawah 10% dan mati mulai 97%. Pilihan Manual menghentikan pompa dan menonaktifkan otomatis. Tes 3 detik memerlukan firmware dengan `timedManual`.
-- Perintah fisik perlu konfirmasi dan dikunci saat data kedaluwarsa. Pengiriman perintah belum menandakan pompa bergerak. Periksa status terbaru dan awasi alat saat menguji. Aplikasi bukan alat penghentian darurat.
+1. Buka dashboard atau pasang APK. Pilih **Simulasi** untuk mencoba kontrol, grafik, riwayat 24 jam dan ekspor CSV. Simulasi berjalan terpisah di setiap perangkat.
+2. Untuk data asli, ikuti panduan ESP32. Buka Setup.html dari salinan lokal menggunakan Chrome atau Edge di komputer. Setelah pemasangan, ESP32 cukup mendapat daya dan Wi-Fi 2,4 GHz dengan internet.
+3. Pilih **ESP32 asli**. Pastikan waktu pembacaan berubah. Aplikasi Android membutuhkan token layanan situs privat dari pemilik. Kalibrasi kapasitas tangki dan faktor K di masing-masing klien.
 
-## Integrasi
+## Alur data
 
-```text
-Flutter Android ─┐
-                 ├─ HTTPS /api/tank ─ Cloudflare Worker ─ D1
-Web browser ────┘             │
-                         HydroSafeCloud
-                            ESP32
+```mermaid
+flowchart LR
+  sensor["HC-SR04 dan ZJ-S401"] --> esp["ESP32"]
+  esp --> pompa["Pompa dan LCD"]
+  esp <-->|HTTPS| api["API /api/tank"]
+  web["Web"] <--> api
+  app["Android"] <--> api
+  api <--> db[("Cloudflare D1")]
 ```
 
-Situs harus tetap privat khusus pemilik. Sites memverifikasi token layanan sebelum meneruskan permintaan. Android memakai GET dengan parameter `since` untuk telemetri serta POST untuk perintah. Aplikasi mengecek data baru sekitar dua detik sekali saat aktif. Tidak ada kredensial database langsung di APK. Repositori ini memuat klien Android. Worker dan firmware dikelola terpisah.
+ESP32 mengirim telemetri dan mengambil perintah dari respons API. Kendali otomatis di board memakai ambang nyala di bawah 10% dan mati pada 97%. Perintah jarak jauh kedaluwarsa dalam 5 detik. Saat internet putus, kontrol lokal tetap berjalan.
 
-## Pengembangan
+## Pengembangan dan akses
 
-Diuji dengan Flutter 3.50.3, Dart 3.14, Java 21 dan Android SDK 36.
+Jalankan perintah pengembangan dari folder setiap komponen. Perubahan di GitHub perlu diterapkan terpisah ke situs, APK atau board. Tag v1.0.0 menyimpan rilis Android awal. Gunakan cabang main untuk memperoleh ketiga komponen.
 
-```sh
-flutter pub get
-flutter analyze
-flutter test
-flutter run
-flutter build apk --release
-```
+Pertahankan akses situs khusus pemilik. Autentikasi perangkat dan Android bergantung pada pemeriksaan akses layanan oleh Sites. Jangan menyimpan token, kredensial Wi-Fi, file .env atau kunci penandatanganan di Git. Riwayat sensor produksi tidak disertakan.
 
-Hasil build berada di `build/app/outputs/flutter-apk/app-release.apk`. Untuk rilis bertanda tangan sendiri, siapkan `android/hydrosafe.jks` dengan alias `hydrosafe` dan `android/key.properties` berisi properti `password` yang sama untuk kunci dan keystore. Tanpa kedua berkas ini build pengembangan menggunakan tanda tangan debug. Pembaruan instalasi memerlukan kunci yang sama dengan rilis sebelumnya.
-
-## Verifikasi
-
-Pengujian otomatis mencakup logika pompa simulasi, data lama, perpindahan sumber ketika permintaan berlangsung, konversi CSV serta navigasi pada tiga lebar layar. APK terpasang di emulator Android 13. GET API privat berhasil dan POST dengan aksi tidak valid ditolak. Respons perangkat fisik belum diuji.
+APK sudah diuji pada emulator dan firmware sudah dikompilasi. Pengujian ujung ke ujung dengan board dan pompa asli masih diperlukan.
